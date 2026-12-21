@@ -69,6 +69,9 @@ export interface SugeridoRow {
   stock_activo_suc: number | null;
   stock_en_transito_suc: number | null;
   stock_en_cd: number | null;
+  /** `stock_activo_suc` y `stock_en_cd` por empresa ({CURIFOR|AUTOPARTES|FRONTERA: stock}). Solo la ficha. */
+  stock_activo_suc_empresa?: Record<string, number> | null;
+  stock_en_cd_empresa?: Record<string, number> | null;
   sugerido_traslado: number | null;
   sugerido_compra_neto: number | null;
   total_sugerido_suc: number | null;
@@ -461,6 +464,8 @@ export interface MiembroGrupo {
   stock: number;
   /** El mismo stock por sucursal ({ "LINDEROS": 12, ... }). Una API anterior no lo trae. */
   stock_por_sucursal?: Record<string, number>;
+  /** El mismo stock por sucursal y empresa ({ "TALCA": { CURIFOR: 10, AUTOPARTES: 4 } }). */
+  stock_por_sucursal_empresa?: Record<string, Record<string, number>>;
   /** Unidades en transito de este codigo (solo la vista del vendedor lo trae). */
   transito?: number;
   /** false cuando FORD lo declara reemplazo pero el motor no los agrupó. */
@@ -481,6 +486,8 @@ export interface GrupoVentas {
   total_stock?: number;
   /** El total por sucursal, con la misma regla que `total_stock`. */
   total_stock_por_sucursal?: Record<string, number>;
+  /** El total por sucursal separado por empresa, con la misma regla. */
+  total_stock_por_sucursal_empresa?: Record<string, Record<string, number>>;
 }
 
 export interface CatalogoDetalle extends CatalogoRow {

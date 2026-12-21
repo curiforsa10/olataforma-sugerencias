@@ -2280,6 +2280,9 @@ def grupo_ventas(db: Session, producto: str, sucursal: str | None = None, filtro
     # El mismo stock, abierto por sucursal (varias bodegas de una sucursal se suman):
     # la ficha muestra una columna por sucursal en vez de solo el total (13-11-2026).
     stock_suc: dict[str, dict[str, float]] = {}
+    # El mismo stock por sucursal, separado por empresa (Abastecimiento, 21-12-2026):
+    # {codigo: {sucursal: {CURIFOR|AUTOPARTES|FRONTERA: stock}}}.
+    stock_suc_emp: dict[str, dict[str, dict[str, float]]] = {}
     for m in miembros:
         filas_stock = stock_service.stock_por_sucursal(db, m)
         if filtro_stock is not None:
@@ -2288,10 +2291,16 @@ def grupo_ventas(db: Session, producto: str, sucursal: str | None = None, filtro
             filas_stock = [r for r in filas_stock if clave_sucursal(r.get("sucursal_id")) == clave]
         stock[m] = sum(r["stock"] for r in filas_stock)
         por_suc: dict[str, float] = {}
+        por_suc_emp: dict[str, dict[str, float]] = {}
         for r in filas_stock:
             suc = r.get("sucursal_id") or "SIN SUCURSAL"
             por_suc[suc] = por_suc.get(suc, 0.0) + r["stock"]
+            if r["stock"]:
+                e = stock_service.empresa(r.get("origen"))
+                d_emp = por_suc_emp.setdefault(suc, {})
+                d_emp[e] = d_emp.get(e, 0.0) + r["stock"]
         stock_suc[m] = por_suc
+        stock_suc_emp[m] = por_suc_emp
 
     meses: dict[str, dict[str, float]] = {}
     salida = []
@@ -2332,6 +2341,7 @@ def grupo_ventas(db: Session, producto: str, sucursal: str | None = None, filtro
                 (p for p, c in reversed(serie) if c > 0), None),
             "stock": stock.get(m, 0),
             "stock_por_sucursal": stock_suc.get(m, {}),
+            "stock_por_sucursal_empresa": stock_suc_emp.get(m, {}),
             "cuenta_en_el_total": cuenta,
             # Por que no cuenta, para que la pantalla lo pueda decir.
             "motivo_fuera": None if cuenta else (
@@ -2360,7 +2370,19 @@ def grupo_ventas(db: Session, producto: str, sucursal: str | None = None, filtro
         # Con la misma regla que `total_stock`: solo los codigos que el motor junto.
         "total_stock_por_sucursal": _sumar_por_sucursal(
             m["stock_por_sucursal"] for m in salida if m["cuenta_en_el_total"]),
+        "total_stock_por_sucursal_empresa": _sumar_por_sucursal_empresa(
+            m["stock_por_sucursal_empresa"] for m in salida if m["cuenta_en_el_total"]),
     }
+
+
+def _sumar_por_sucursal_empresa(partes) -> dict[str, dict[str, float]]:
+    total: dict[str, dict[str, float]] = {}
+    for parte in partes:
+        for suc, por_emp in parte.items():
+            d = total.setdefault(suc, {})
+            for e, cant in por_emp.items():
+                d[e] = d.get(e, 0.0) + cant
+    return total
 
 
 def _sumar_por_sucursal(partes) -> dict[str, float]:

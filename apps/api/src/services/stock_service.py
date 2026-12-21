@@ -168,6 +168,41 @@ def productos_con_stock_vendible(db: Session):
     return select(StockUnificado.producto).where(*_cuenta_para_el_vendedor(db))
 
 
+def empresa(origen: str | None) -> str:
+    """CURIFOR, AUTOPARTES o FRONTERA. Sin origen es Curifor (stock anterior al campo)."""
+    return (origen or "").strip().upper() or "CURIFOR"
+
+
+def por_empresa(
+    db: Session, productos: list[str], sucursal_id: str | None
+) -> dict[str, float]:
+    """{empresa: stock} de esos codigos en esa sucursal, sin ceros.
+
+    Abastecimiento (21-12-2026): en la ficha, ver si el stock de la sucursal y del CD
+    es de Curifor, Autopartes o Frontera. Suma las mismas filas que el motor usa para
+    `stock_activo_suc` y `stock_en_cd` (el codigo y sus reemplazos en la sucursal).
+    """
+    productos = [p for p in productos if p]
+    if not productos or not sucursal_id:
+        return {}
+    try:
+        filas = db.execute(
+            select(StockUnificado.origen, func.sum(StockUnificado.stock))
+            .where(StockUnificado.producto.in_(productos),
+                   StockUnificado.sucursal_id == sucursal_id)
+            .group_by(StockUnificado.origen)
+        ).all()
+    except Exception:  # noqa: BLE001 - tabla ausente en un deploy nuevo
+        db.rollback()
+        return {}
+    salida: dict[str, float] = {}
+    for o, c in filas:
+        if c:
+            e = empresa(o)
+            salida[e] = salida.get(e, 0.0) + float(c)
+    return {e: c for e, c in salida.items() if c}
+
+
 def stock_por_sucursal(db: Session, producto: str) -> list[dict]:
     """Lista filas (bodega, sucursal_id, stock, origen) de un producto, orden por stock desc."""
     stmt = (

@@ -5,6 +5,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/api-client";
 import { formatoNumero } from "@/lib/formato";
 import type { StockSucursalRow } from "@/lib/types";
+import { EMPRESAS } from "@/components/stock-empresa";
 
 /**
  * Stock de un codigo por sucursal (varias bodegas de una sucursal se suman), solo las
@@ -19,6 +20,21 @@ export function stockPorSucursal(filas: StockSucursalRow[]): [string, number][] 
     total[s] = (total[s] ?? 0) + f.stock;
   }
   return Object.entries(total).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+}
+
+/** {sucursal: {CURIFOR|AUTOPARTES|FRONTERA: stock}} con las mismas filas que `stockPorSucursal`. */
+export function stockPorSucursalEmpresa(
+  filas: StockSucursalRow[],
+): Record<string, Record<string, number>> {
+  const total: Record<string, Record<string, number>> = {};
+  for (const f of filas) {
+    if (!(f.stock > 0)) continue;
+    const s = f.sucursal_id || "SIN SUCURSAL";
+    const e = (f.origen ?? "").trim().toUpperCase() || "CURIFOR";
+    const d = (total[s] ??= {});
+    d[e] = (d[e] ?? 0) + f.stock;
+  }
+  return total;
 }
 
 /**
@@ -51,6 +67,10 @@ export function StockPorSucursalCodigo({ producto }: { producto: string }) {
 
   const sucursales = stockPorSucursal(filas);
   const total = sucursales.reduce((a, [, c]) => a + c, 0);
+  // El mismo stock separado por empresa, una fila por empresa (Abastecimiento, 21-12-2026).
+  const porEmpresa = stockPorSucursalEmpresa(filas);
+  const totalEmpresa = (e: string) =>
+    Object.values(porEmpresa).reduce((a, d) => a + (d[e] ?? 0), 0);
 
   return (
     <Card>
@@ -89,6 +109,23 @@ export function StockPorSucursalCodigo({ producto }: { producto: string }) {
                     {formatoNumero(total)}
                   </td>
                 </tr>
+                {EMPRESAS.map(([e, nombre]) => (
+                  <tr key={e} className="border-t border-slate-100 text-[12.5px] text-slate-600">
+                    <td className="px-3 py-1.5 pl-6">{nombre}</td>
+                    {sucursales.map(([s]) => {
+                      const v = porEmpresa[s]?.[e] ?? 0;
+                      return (
+                        <td
+                          key={s}
+                          className={`px-3 py-1.5 text-right tabular-nums ${v ? "" : "text-slate-300"}`}
+                        >
+                          {v ? formatoNumero(v) : "—"}
+                        </td>
+                      );
+                    })}
+                    <td className="px-3 py-1.5 text-right tabular-nums">{formatoNumero(totalEmpresa(e))}</td>
+                  </tr>
+                ))}
               </tbody>
             </table>
           </div>

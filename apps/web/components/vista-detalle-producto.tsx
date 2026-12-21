@@ -21,6 +21,7 @@ import { api } from "@/lib/api-client";
 import { getSoloLectura } from "@/lib/auth";
 import { formatoCLP, formatoFechaHora, formatoNumero } from "@/lib/formato";
 import type { Sucursal, SugerenciaManual, SugeridoRow } from "@/lib/types";
+import { LineaEmpresas } from "@/components/stock-empresa";
 
 function Dato({
   label,
@@ -177,9 +178,13 @@ export function VistaDetalleProducto({
                   style={{ width: `${pctStock}%` }}
                 />
               </div>
+              <div className="pt-2">
+                <LineaEmpresas porEmpresa={d.stock_activo_suc_empresa} />
+              </div>
             </div>
             <Dato label="Stock en Transito" valor={formatoNumero(d.stock_en_transito_suc)} />
             <Dato label="Stock en CD" valor={formatoNumero(d.stock_en_cd)} />
+            <LineaEmpresas porEmpresa={d.stock_en_cd_empresa} />
             <Dato label="Stock de Seguridad" valor={formatoNumero(d.stock_seguridad)} />
             <Dato label="Punto de Pedido" valor={formatoNumero(d.punto_de_pedido)} />
             <div className="pt-3">

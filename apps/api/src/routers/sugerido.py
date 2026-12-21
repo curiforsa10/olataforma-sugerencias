@@ -24,12 +24,16 @@ from ..services import (
     margen,
     operacion_pesada,
     snapshot_service,
+    stock_service,
     sugerido_service,
 )
 from ..services.auth import sucursales_permitidas
 from ..services.sugerido_service import SUCURSALES_OCULTAS
 
 router = APIRouter(prefix="/api/sugerido", tags=["sugerido"])
+
+# La sucursal del CD en `stock_unificado`: de ahi sale `stock_en_cd`.
+CD_STOCK = "CD REPUESTOS"
 
 _OCULTAS_LOWER = {s.lower() for s in SUCURSALES_OCULTAS}
 
@@ -178,6 +182,11 @@ def detalle(
     fila = {c.name: getattr(row, c.name) for c in Sugerido.__table__.columns}
     instock_service.aplicar([fila], instock_service.catalogo(db))
     margen.calcular_margen(fila)
+    # Separados por empresa, con las mismas filas que suma el motor: el codigo y
+    # sus reemplazos, en la sucursal y en el CD (Abastecimiento, 21-12-2026).
+    grupo = [fila.get("producto"), *[r.strip() for r in (fila.get("reemplazos") or "").split(",")]]
+    fila["stock_activo_suc_empresa"] = stock_service.por_empresa(db, grupo, fila.get("sucursal_id"))
+    fila["stock_en_cd_empresa"] = stock_service.por_empresa(db, grupo, CD_STOCK)
     return SugeridoRow.model_validate(fila)
 
 

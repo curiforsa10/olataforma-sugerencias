@@ -16,6 +16,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { api } from "@/lib/api-client";
 import { formatoNumero } from "@/lib/formato";
 import type { GrupoVentas } from "@/lib/types";
+import { EMPRESAS, textoEmpresas } from "@/components/stock-empresa";
 
 const MESES = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
 
@@ -49,10 +50,13 @@ export function sucursalesConStock(data: GrupoVentas): string[] {
   return Object.keys(total).sort((a, b) => total[b] - total[a] || a.localeCompare(b));
 }
 
-function CeldaStock({ valor }: { valor: number }) {
+function CeldaStock({ valor, detalle }: { valor: number; detalle?: string }) {
   // El cero en gris claro: lo que importa es donde SI hay.
   return (
-    <td className={`px-3 py-2 text-right tabular-nums ${valor ? "" : "text-slate-300"}`}>
+    <td
+      className={`px-3 py-2 text-right tabular-nums ${valor ? "" : "text-slate-300"}`}
+      title={detalle || undefined}
+    >
       {valor ? formatoNumero(valor) : "—"}
     </td>
   );
@@ -117,6 +121,12 @@ export function GrupoReemplazos({
   // Solo la vista del vendedor trae el transito por codigo: en las demas la columna no existe.
   const conTransito = data.miembros.some((m) => m.transito !== undefined);
   const sucursales = sucursalesConStock(data);
+  // El total del grupo separado por empresa: una fila por empresa bajo el total
+  // (Abastecimiento, 21-12-2026). Una API anterior no lo trae y no se muestra.
+  const porEmpresa = data.total_stock_por_sucursal_empresa;
+  const empresaEn = (s: string, e: string) => porEmpresa?.[s]?.[e] ?? 0;
+  const totalEmpresa = (e: string) =>
+    Object.values(porEmpresa ?? {}).reduce((a, d) => a + (d[e] ?? 0), 0);
 
   return (
     <Card>
@@ -189,7 +199,11 @@ export function GrupoReemplazos({
                     {m.ultimo_mes_con_venta ? etiquetaMes(m.ultimo_mes_con_venta) : "—"}
                   </td>
                   {sucursales.map((s) => (
-                    <CeldaStock key={s} valor={m.stock_por_sucursal?.[s] ?? 0} />
+                    <CeldaStock
+                      key={s}
+                      valor={m.stock_por_sucursal?.[s] ?? 0}
+                      detalle={textoEmpresas(m.stock_por_sucursal_empresa?.[s])}
+                    />
                   ))}
                   <td className="px-3 py-2 text-right tabular-nums">
                     {formatoNumero(m.stock)}
@@ -232,6 +246,22 @@ export function GrupoReemplazos({
                   </td>
                 )}
               </tr>
+              {porEmpresa &&
+                EMPRESAS.map(([e, nombre]) => (
+                  <tr key={e} className="border-t border-slate-100 text-[12.5px] text-slate-600">
+                    <td className="px-3 py-1.5 pl-6" colSpan={2}>
+                      {nombre}
+                    </td>
+                    <td className="px-3 py-1.5" colSpan={3} />
+                    {sucursales.map((s) => (
+                      <CeldaStock key={s} valor={empresaEn(s, e)} />
+                    ))}
+                    <td className="px-3 py-1.5 text-right tabular-nums">
+                      {formatoNumero(totalEmpresa(e))}
+                    </td>
+                    {conTransito && <td className="px-3 py-1.5" />}
+                  </tr>
+                ))}
             </tfoot>
           </table>
         </div>

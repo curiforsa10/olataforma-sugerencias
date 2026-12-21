@@ -47,8 +47,36 @@ describe("StockPorSucursalCodigo", () => {
     const tabla = await screen.findByRole("table");
     const cab = within(tabla).getAllByRole("columnheader").map((c) => c.textContent);
     expect(cab).toEqual(["Código", "LINDEROS", "CHILLAN", "Stock total"]);
-    const celdas = within(tabla).getAllByRole("cell").map((c) => c.textContent);
-    expect(celdas).toEqual(["25 JB3Z6477E", "5", "1", "6"]);
+    const filas = within(tabla).getAllByRole("row").slice(1).map((f) =>
+      within(f).getAllByRole("cell").map((c) => c.textContent));
+    expect(filas[0]).toEqual(["25 JB3Z6477E", "5", "1", "6"]);
+    // Debajo, el mismo stock por empresa (Abastecimiento, 21-12-2026).
+    expect(filas.slice(1)).toEqual([
+      ["Curifor", "5", "1", "6"],
+      ["Autopartes", "—", "—", "0"],
+      ["Frontera", "—", "—", "0"],
+    ]);
+  });
+
+  it("separa el stock de cada sucursal por empresa", async () => {
+    mocks.catalogoDetalle.mockResolvedValue({
+      stock_por_sucursal: [
+        { sucursal_id: "TALCA", stock: 2, bodega: "B1", origen: "CURIFOR" },
+        { sucursal_id: "TALCA", stock: 3, bodega: "B2", origen: "AUTOPARTES" },
+        { sucursal_id: "LINDEROS", stock: 1, bodega: "B1", origen: "FRONTERA" },
+        { sucursal_id: "LINDEROS", stock: 1, bodega: "B1", origen: null },
+      ],
+    });
+    render(<StockPorSucursalCodigo producto="25 X" />);
+    const tabla = await screen.findByRole("table");
+    const filas = within(tabla).getAllByRole("row").slice(1).map((f) =>
+      within(f).getAllByRole("cell").map((c) => c.textContent));
+    expect(filas).toEqual([
+      ["25 X", "5", "2", "7"],
+      ["Curifor", "2", "1", "3"],
+      ["Autopartes", "3", "—", "3"],
+      ["Frontera", "—", "1", "1"],
+    ]);
   });
 
   it("dice que no hay stock cuando ninguna sucursal tiene", async () => {

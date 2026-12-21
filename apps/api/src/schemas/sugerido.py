@@ -74,6 +74,10 @@ class SugeridoRow(BaseModel):
     stock_activo_suc: float | None = None
     stock_en_transito_suc: float | None = None
     stock_en_cd: float | None = None
+    # `stock_activo_suc` y `stock_en_cd` separados por empresa ({CURIFOR|AUTOPARTES|
+    # FRONTERA: stock}, sin ceros). Solo los llena la ficha (Abastecimiento, 21-12-2026).
+    stock_activo_suc_empresa: dict[str, float] | None = None
+    stock_en_cd_empresa: dict[str, float] | None = None
     sugerido_traslado: float | None = None
     sugerido_compra_neto: float | None = None
     total_sugerido_suc: float | None = None
