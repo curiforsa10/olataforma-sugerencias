@@ -73,6 +73,27 @@ const masReciente = (fechas: (string | null | undefined)[]) =>
   fechas.reduce<string | null>((a, f) => (f && (!a || f > a) ? f : a), null);
 
 /**
+ * El stock separado por empresa (Abastecimiento, 21-12-2026): saber si está en
+ * Curifor, Autopartes o Frontera. Solo aparece si la API lo manda.
+ */
+const EMPRESAS = [
+  ["CURIFOR", "Curifor"],
+  ["AUTOPARTES", "Autopartes"],
+  ["FRONTERA", "Frontera"],
+] as const;
+const conEmpresas = (filas: SucursalStockRecepcion[]) => filas.some((f) => f.empresa_por_codigo);
+/** Stock de una empresa en la sucursal, sumando los códigos pedidos. */
+const stockEmpresa = (f: SucursalStockRecepcion, empresa: string, codigos: string[]) =>
+  codigos.reduce((a, c) => a + (f.empresa_por_codigo?.[c]?.[empresa] ?? 0), 0);
+/** "Curifor 1 · Autopartes 2" del código en esa sucursal, para el globo de ayuda. */
+const detalleEmpresas = (f: SucursalStockRecepcion, codigo: string) => {
+  const partes = EMPRESAS.filter(([e]) => f.empresa_por_codigo?.[codigo]?.[e]).map(
+    ([e, nombre]) => `${nombre} ${formatoNumero(f.empresa_por_codigo?.[codigo]?.[e] ?? 0)}`,
+  );
+  return partes.length ? partes.join(" · ") : undefined;
+};
+
+/**
  * Stock y última recepción (12 meses) de cada sucursal, desplegado desde "Nacional".
  * El stock del código pedido es el mismo que suma "Nacional", así que cuadra con el
  * total. Si tiene reemplazos, cada código del grupo lleva su stock y su última
@@ -94,6 +115,8 @@ function DesgloseSucursales({ linea }: { linea: LineaRequerimiento }) {
   const sumado = !!linea.reemplazos || filas.some((f) => (f.stock_reemplazos ?? 0) > 0);
   const totalReemplazos = filas.reduce((a, f) => a + (f.stock_reemplazos ?? 0), 0);
   const th = "py-1 pr-6 text-right";
+  const empresas = conEmpresas(filas);
+  const codigosFila = [linea.producto];
   return (
     <table className="w-auto text-[12.5px]">
       <thead>
@@ -108,6 +131,12 @@ function DesgloseSucursales({ linea }: { linea: LineaRequerimiento }) {
               <th className={th}>Total</th>
             </>
           )}
+          {empresas &&
+            EMPRESAS.map(([e, nombre]) => (
+              <th key={e} className={`${th} normal-case`}>
+                {nombre}
+              </th>
+            ))}
           <th className="py-1">Últ. recepción (12 meses)</th>
         </tr>
       </thead>
@@ -126,6 +155,15 @@ function DesgloseSucursales({ linea }: { linea: LineaRequerimiento }) {
                   </td>
                 </>
               )}
+              {empresas &&
+                EMPRESAS.map(([e]) => {
+                  const v = stockEmpresa(f, e, codigosFila);
+                  return (
+                    <td key={e} className={`tabular py-1 pr-6 text-right ${gris(v)}`}>
+                      {formatoNumero(v)}
+                    </td>
+                  );
+                })}
               <td className="tabular py-1">{formatoFecha(f.ult_recepcion)}</td>
             </tr>
           );
@@ -143,6 +181,12 @@ function DesgloseSucursales({ linea }: { linea: LineaRequerimiento }) {
               </td>
             </>
           )}
+          {empresas &&
+            EMPRESAS.map(([e]) => (
+              <td key={e} className="tabular py-1 pr-6 text-right">
+                {formatoNumero(filas.reduce((a, f) => a + stockEmpresa(f, e, codigosFila), 0))}
+              </td>
+            ))}
           <td className="tabular py-1">{formatoFecha(linea.ult_recepcion_empresa)}</td>
         </tr>
       </tfoot>
@@ -161,6 +205,7 @@ function DesglosePorCodigo({ linea, reemplazos }: { linea: LineaRequerimiento; r
   const totalStock = (c: string) =>
     pedido(c) ? (linea.stock_nacional ?? 0) : filas.reduce((a, f) => a + stock(f, c), 0);
   const totalGrupo = codigos.reduce((a, c) => a + totalStock(c), 0);
+  const empresas = conEmpresas(filas);
   const borde = "border-l border-ink-100 pl-3";
   const rotulo = "text-[11px] uppercase tracking-wide text-ink-500";
   return (
@@ -183,6 +228,15 @@ function DesglosePorCodigo({ linea, reemplazos }: { linea: LineaRequerimiento; r
           <th rowSpan={2} className={`${borde} py-1 text-right align-bottom ${rotulo}`}>
             Total stock
           </th>
+          {empresas && (
+            <th
+              colSpan={EMPRESAS.length}
+              className={`${borde} py-1 text-center ${rotulo}`}
+              title="Stock de todo el grupo, separado por empresa"
+            >
+              Por empresa
+            </th>
+          )}
         </tr>
         <tr className={rotulo}>
           {codigos.map((c) => (
@@ -191,6 +245,12 @@ function DesglosePorCodigo({ linea, reemplazos }: { linea: LineaRequerimiento; r
               <th className="py-1 pr-3 text-right">Últ. recepción (12 meses)</th>
             </Fragment>
           ))}
+          {empresas &&
+            EMPRESAS.map(([e, nombre], i) => (
+              <th key={e} className={`${i === 0 ? borde : ""} py-1 pr-3 text-right`}>
+                {nombre}
+              </th>
+            ))}
         </tr>
       </thead>
       <tbody>
@@ -201,7 +261,10 @@ function DesglosePorCodigo({ linea, reemplazos }: { linea: LineaRequerimiento; r
               <td className="py-1 pr-6">{nombreSucursal(f.sucursal_id)}</td>
               {codigos.map((c) => (
                 <Fragment key={c}>
-                  <td className={`${borde} tabular py-1 pr-4 text-right ${gris(stock(f, c))}`}>
+                  <td
+                    className={`${borde} tabular py-1 pr-4 text-right ${gris(stock(f, c))}`}
+                    title={detalleEmpresas(f, c)}
+                  >
                     {formatoNumero(stock(f, c))}
                   </td>
                   <td className="tabular py-1 pr-3 text-right">{formatoFecha(fecha(f, c))}</td>
@@ -210,6 +273,15 @@ function DesglosePorCodigo({ linea, reemplazos }: { linea: LineaRequerimiento; r
               <td className={`${borde} tabular py-1 text-right font-medium ${gris(total)}`}>
                 {formatoNumero(total)}
               </td>
+              {empresas &&
+                EMPRESAS.map(([e], i) => {
+                  const v = stockEmpresa(f, e, codigos);
+                  return (
+                    <td key={e} className={`${i === 0 ? borde : ""} tabular py-1 pr-3 text-right ${gris(v)}`}>
+                      {formatoNumero(v)}
+                    </td>
+                  );
+                })}
             </tr>
           );
         })}
@@ -226,6 +298,12 @@ function DesglosePorCodigo({ linea, reemplazos }: { linea: LineaRequerimiento; r
             </Fragment>
           ))}
           <td className={`${borde} tabular py-1 text-right`}>{formatoNumero(totalGrupo)}</td>
+          {empresas &&
+            EMPRESAS.map(([e], i) => (
+              <td key={e} className={`${i === 0 ? borde : ""} tabular py-1 pr-3 text-right`}>
+                {formatoNumero(filas.reduce((a, f) => a + stockEmpresa(f, e, codigos), 0))}
+              </td>
+            ))}
         </tr>
       </tfoot>
     </table>

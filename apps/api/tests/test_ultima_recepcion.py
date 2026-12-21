@@ -93,11 +93,14 @@ def test_el_requerimiento_trae_la_fecha_global_y_el_desglose(db_session):
     assert linea["stock_nacional"] == 2
     assert linea["por_sucursal"] == [
         {"sucursal_id": "CURICO", "stock": 1.5, "stock_reemplazos": 0.0, "stock_por_codigo": {}, "ult_recepcion": _dias(32),
-         "recepcion_por_codigo": {"19 F2GZ19G490A": _dias(32)}},
+         "recepcion_por_codigo": {"19 F2GZ19G490A": _dias(32)},
+         "empresa_por_codigo": {"19 F2GZ19G490A": {"CURIFOR": 1.5}}},
         {"sucursal_id": "TALCA", "stock": 0.5, "stock_reemplazos": 0.0, "stock_por_codigo": {}, "ult_recepcion": None,
-         "recepcion_por_codigo": {}},
+         "recepcion_por_codigo": {},
+         "empresa_por_codigo": {"19 F2GZ19G490A": {"CURIFOR": 0.5}}},
         {"sucursal_id": "CHILLAN", "stock": 0.0, "stock_reemplazos": 0.0, "stock_por_codigo": {}, "ult_recepcion": _dias(60),
-         "recepcion_por_codigo": {"19 F2GZ19G490A": _dias(60)}},
+         "recepcion_por_codigo": {"19 F2GZ19G490A": _dias(60)},
+         "empresa_por_codigo": {}},
     ]
     # El desglose cuadra con "Nacional".
     assert sum(f["stock"] for f in linea["por_sucursal"]) == linea["stock_nacional"]
@@ -115,7 +118,8 @@ def test_la_ruta_del_requerimiento_devuelve_la_fecha_y_el_desglose(client, db_se
     assert linea["ult_recepcion_empresa"] == _dias(26)
     assert linea["por_sucursal"] == [{"sucursal_id": "LINDEROS", "stock": 0.0,
                                       "stock_reemplazos": 0.0, "stock_por_codigo": {}, "ult_recepcion": _dias(26),
-                                      "recepcion_por_codigo": {"61 FL500S": _dias(26)}}]
+                                      "recepcion_por_codigo": {"61 FL500S": _dias(26)},
+                                      "empresa_por_codigo": {}}]
 
 
 def test_el_desglose_trae_el_stock_de_los_reemplazos_y_la_recepcion_del_grupo(db_session):
@@ -151,11 +155,47 @@ def test_el_desglose_trae_el_stock_de_los_reemplazos_y_la_recepcion_del_grupo(db
         {"sucursal_id": "CD REPUESTOS", "stock": 137.0, "stock_reemplazos": 283.0,
          "stock_por_codigo": {"61 LB542": 282.0, "19 AA5Z6714A": 1.0},
          "ult_recepcion": _dias(5),
-         "recepcion_por_codigo": {"61 FL500S": _dias(20), "61 LB542": _dias(5)}},
+         "recepcion_por_codigo": {"61 FL500S": _dias(20), "61 LB542": _dias(5)},
+         "empresa_por_codigo": {"61 FL500S": {"CURIFOR": 137.0}, "61 LB542": {"CURIFOR": 282.0},
+                                "19 AA5Z6714A": {"CURIFOR": 1.0}}},
         {"sucursal_id": "TALCA", "stock": 0.0, "stock_reemplazos": 37.0,
          "stock_por_codigo": {"19 AA5Z6714A": 37.0},
          "ult_recepcion": _dias(9),
-         "recepcion_por_codigo": {"19 AA5Z6714A": _dias(9)}},
+         "recepcion_por_codigo": {"19 AA5Z6714A": _dias(9)},
+         "empresa_por_codigo": {"19 AA5Z6714A": {"CURIFOR": 37.0}}},
     ]
     # Una columna por codigo de reemplazo en el desglose (Abastecimiento, 25-11-2026).
     assert sorted(linea["codigos_reemplazo"]) == ["19 AA5Z6714A", "61 LB542"]
+
+
+def test_el_desglose_separa_el_stock_por_empresa(db_session):
+    """Abastecimiento (21-12-2026): en el desglose por sucursal, ver si el stock es de
+    Curifor, Autopartes o Frontera. El total por sucursal no cambia."""
+    db_session.add(Sugerido(tenant_id="curifor", producto="19 SZ6Z3B437B", sucursal_id="CURICO",
+                            reemplazos="19 NZ6Z3B437A"))
+    db_session.add_all([
+        StockUnificado(tenant_id="curifor", producto="19 SZ6Z3B437B", bodega="LINDEROS",
+                       sucursal_id="LINDEROS", stock=1, origen="CURIFOR"),
+        StockUnificado(tenant_id="curifor", producto="19 SZ6Z3B437B", bodega="LINDEROS",
+                       sucursal_id="LINDEROS", stock=2, origen="AUTOPARTES"),
+        StockUnificado(tenant_id="curifor", producto="19 SZ6Z3B437B", bodega="TALCA",
+                       sucursal_id="TALCA", stock=4, origen="FRONTERA"),
+        # Sin origen (stock anterior al campo): cuenta como Curifor.
+        StockUnificado(tenant_id="curifor", producto="19 NZ6Z3B437A", bodega="TALCA",
+                       sucursal_id="TALCA", stock=1, origen=None),
+        StockUnificado(tenant_id="curifor", producto="19 NZ6Z3B437A", bodega="TALCA2",
+                       sucursal_id="TALCA", stock=0, origen="AUTOPARTES"),
+    ])
+    db_session.commit()
+
+    r = requerimiento_service.analizar(db_session, "CURICO",
+                                       [{"producto": "19 SZ6Z3B437B", "cantidad": 1}])
+    filas = {f["sucursal_id"]: f for f in r["lineas"][0]["por_sucursal"]}
+
+    assert filas["LINDEROS"]["stock"] == 3
+    assert filas["LINDEROS"]["empresa_por_codigo"] == {
+        "19 SZ6Z3B437B": {"CURIFOR": 1.0, "AUTOPARTES": 2.0}}
+    assert filas["TALCA"]["stock"] == 4
+    assert filas["TALCA"]["stock_reemplazos"] == 1
+    assert filas["TALCA"]["empresa_por_codigo"] == {
+        "19 SZ6Z3B437B": {"FRONTERA": 4.0}, "19 NZ6Z3B437A": {"CURIFOR": 1.0}}

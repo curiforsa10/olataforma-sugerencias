@@ -136,4 +136,50 @@ describe("Requerimiento: última recepción", () => {
     const cab = within(tablas[tablas.length - 1]).getAllByRole("columnheader").map((c) => c.textContent);
     expect(cab).toEqual(["Sucursal", "61 FL500S", "Reemplazos", "Total", "Últ. recepción (12 meses)"]);
   });
+
+  it("separa el stock de cada sucursal por empresa (Curifor, Autopartes, Frontera)", async () => {
+    await analizar([{
+      ...linea("19 SZ6Z3B437B", "2026-07-30", [
+        { sucursal_id: "LINDEROS", stock: 3, stock_reemplazos: 0, stock_por_codigo: {},
+          ult_recepcion: "2026-07-30", recepcion_por_codigo: { "19 SZ6Z3B437B": "2026-07-30" },
+          empresa_por_codigo: { "19 SZ6Z3B437B": { CURIFOR: 1, AUTOPARTES: 2 } } },
+        { sucursal_id: "TALCA", stock: 4, stock_reemplazos: 1, stock_por_codigo: { "19 NZ6Z3B437A": 1 },
+          ult_recepcion: null, recepcion_por_codigo: {},
+          empresa_por_codigo: { "19 SZ6Z3B437B": { FRONTERA: 4 }, "19 NZ6Z3B437A": { CURIFOR: 1 } } },
+      ], 7, "19 NZ6Z3B437A"),
+      codigos_reemplazo: ["19 NZ6Z3B437A"],
+    }]);
+    fireEvent.click(screen.getByRole("button", { name: /7/, expanded: false }));
+
+    const tablas = screen.getAllByRole("table");
+    const desglose = tablas[tablas.length - 1];
+    const cab = within(desglose).getAllByRole("columnheader").map((c) => c.textContent);
+    expect(cab.slice(-3)).toEqual(["Curifor", "Autopartes", "Frontera"]);
+    expect(cab).toContain("Por empresa");
+    const filas = within(desglose).getAllByRole("row").slice(2).map((f) =>
+      within(f).queryAllByRole("cell").map((c) => c.textContent));
+    const porSuc = Object.fromEntries(filas.map((f) => [f[0], f]));
+    expect(porSuc["LINDEROS"]).toEqual(["LINDEROS", "3", "30-07-2026", "0", "—", "3", "1", "2", "0"]);
+    expect(porSuc["TALCA"]).toEqual(["TALCA", "4", "—", "1", "—", "5", "1", "0", "4"]);
+    expect(porSuc["Total"]).toEqual(["Total", "7", "30-07-2026", "1", "—", "8", "2", "2", "4"]);
+    // Al pasar el mouse por el stock de un código se ve de qué empresa es.
+    expect(within(desglose).getAllByTitle("Curifor 1 · Autopartes 2")).toHaveLength(1);
+  });
+
+  it("sin reemplazos, también separa por empresa", async () => {
+    await analizar([
+      linea("19 F2GZ19G490A", "2026-10-23", [
+        { sucursal_id: "CURICO", stock: 5, ult_recepcion: "2026-10-23",
+          empresa_por_codigo: { "19 F2GZ19G490A": { CURIFOR: 3, FRONTERA: 2 } } },
+      ]),
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: /2/, expanded: false }));
+    const tablas = screen.getAllByRole("table");
+    const desglose = tablas[tablas.length - 1];
+    const cab = within(desglose).getAllByRole("columnheader").map((c) => c.textContent);
+    expect(cab).toEqual(["Sucursal", "Stock", "Curifor", "Autopartes", "Frontera", "Últ. recepción (12 meses)"]);
+    const filas = within(desglose).getAllByRole("row").slice(1).map((f) =>
+      within(f).queryAllByRole("cell").map((c) => c.textContent));
+    expect(filas[0]).toEqual(["CURICO", "5", "3", "0", "2", "23-10-2026"]);
+  });
 });

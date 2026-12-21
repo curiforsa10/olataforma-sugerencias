@@ -43,6 +43,9 @@ class SucursalStockRecepcion(BaseModel):
     # Ultima recepcion (12 meses) de cada codigo del grupo en esa sucursal, el pedido
     # incluido ({codigo: "YYYY-MM-DD"}; un codigo sin recepcion no aparece).
     recepcion_por_codigo: dict[str, str] = {}
+    # Stock de cada codigo del grupo (el pedido incluido) separado por empresa:
+    # {codigo: {"CURIFOR"|"AUTOPARTES"|"FRONTERA": stock}}, sin ceros.
+    empresa_por_codigo: dict[str, dict[str, float]] = {}
     # Ultima recepcion de los ultimos 12 meses en esa sucursal ("YYYY-MM-DD").
     # "DESCONOCIDO" son importaciones que no dicen a que sucursal llegaron.
     ult_recepcion: str | None = None

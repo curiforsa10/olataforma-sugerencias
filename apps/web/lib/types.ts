@@ -1060,6 +1060,8 @@ export interface SucursalStockRecepcion {
   stock_por_codigo?: Record<string, number>;
   /** Última recepción (12 meses) de cada código del grupo, el pedido incluido. */
   recepcion_por_codigo?: Record<string, string>;
+  /** Stock de cada código del grupo separado por empresa ({código: {CURIFOR|AUTOPARTES|FRONTERA: stock}}). */
+  empresa_por_codigo?: Record<string, Record<string, number>>;
   /** "DESCONOCIDO" = importaciones que no dicen a qué sucursal llegaron. */
   ult_recepcion: string | null;
 }

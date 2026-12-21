@@ -230,6 +230,11 @@ def _reemplazos_de(db: Session, productos: set[str]) -> dict[str, list[str]]:
     return salida
 
 
+def _empresa(origen: str | None) -> str:
+    """CURIFOR, AUTOPARTES o FRONTERA. Sin origen es Curifor (stock anterior al campo)."""
+    return (origen or "").strip().upper() or "CURIFOR"
+
+
 def _por_sucursal(
     db: Session, productos: set[str], reemplazos: dict[str, list[str]] | None = None
 ) -> dict[str, list[dict]]:
@@ -251,14 +256,22 @@ def _por_sucursal(
     reemplazos = reemplazos or {}
     todos = set(productos).union(*reemplazos.values()) if reemplazos else set(productos)
     stock: dict[str, dict[str | None, float]] = {}
+    # El mismo stock separado por empresa: {producto: {sucursal: {empresa: stock}}}.
+    # Abastecimiento (21-12-2026): ver si esta en Curifor, Autopartes o Frontera.
+    empresa: dict[str, dict[str | None, dict[str, float]]] = {}
     try:
-        for p, s, c in db.execute(
-            select(StockUnificado.producto, StockUnificado.sucursal_id,
+        for p, s, o, c in db.execute(
+            select(StockUnificado.producto, StockUnificado.sucursal_id, StockUnificado.origen,
                    func.sum(StockUnificado.stock))
             .where(StockUnificado.producto.in_(todos))
-            .group_by(StockUnificado.producto, StockUnificado.sucursal_id)
+            .group_by(StockUnificado.producto, StockUnificado.sucursal_id, StockUnificado.origen)
         ).all():
-            stock.setdefault(p, {})[s] = float(c or 0)
+            c = float(c or 0)
+            stock.setdefault(p, {})[s] = stock.get(p, {}).get(s, 0.0) + c
+            if c:
+                e = _empresa(o)
+                por_e = empresa.setdefault(p, {}).setdefault(s, {})
+                por_e[e] = por_e.get(e, 0.0) + c
     except Exception:  # noqa: BLE001 - tabla ausente en un deploy nuevo
         db.rollback()
     recep = recepcion_service.por_producto_y_sucursal(db, todos)
@@ -281,6 +294,11 @@ def _por_sucursal(
                 if s not in rc or d > rc[s]:
                     rc[s] = d
                 rc_cod.setdefault(s, {})[m] = d
+        def _por_empresa(s, codigos):
+            """{codigo: {empresa: stock}} de esa sucursal, sin ceros."""
+            return {m: dict(empresa[m][s]) for m in codigos
+                    if empresa.get(m, {}).get(s)}
+
         filas = []
         for s in set(st) | set(st_r) | set(rc):
             cant, cant_r = st.get(s, 0.0), st_r.get(s, 0.0)
@@ -289,7 +307,8 @@ def _por_sucursal(
             filas.append({"sucursal_id": s or "SIN SUCURSAL", "stock": cant,
                           "stock_reemplazos": cant_r, "stock_por_codigo": por_cod.get(s, {}),
                           "ult_recepcion": _iso(rc.get(s)),
-                          "recepcion_por_codigo": {m: _iso(d) for m, d in rc_cod.get(s, {}).items()}})
+                          "recepcion_por_codigo": {m: _iso(d) for m, d in rc_cod.get(s, {}).items()},
+                          "empresa_por_codigo": _por_empresa(s, [p, *otros])})
         # Mas stock (del grupo) primero; a igual stock, la que recibio mas reciente.
         filas.sort(key=lambda f: (-(f["stock"] + f["stock_reemplazos"]),
                                   -(int((f["ult_recepcion"] or "0").replace("-", ""))),
