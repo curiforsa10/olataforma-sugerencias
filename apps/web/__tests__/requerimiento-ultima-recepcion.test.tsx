@@ -182,4 +182,49 @@ describe("Requerimiento: última recepción", () => {
       within(f).queryAllByRole("cell").map((c) => c.textContent));
     expect(filas[0]).toEqual(["CURICO", "5", "3", "0", "2", "23-10-2026"]);
   });
+
+  it("muestra el stock óptimo de la sucursal pedida y de cada una", async () => {
+    const tabla = await analizar([
+      { ...linea("19 A", null, [
+          { sucursal_id: "TALCA", stock: 2, ult_recepcion: null, stock_optimo: 4 },
+          { sucursal_id: "LINDEROS", stock: 0, ult_recepcion: null, stock_optimo: null },
+        ]), stock_optimo: 4 },
+      { ...linea("19 B", null, []), stock_optimo: null },
+    ]);
+    const cab = within(tabla).getAllByRole("columnheader").map((c) => c.textContent);
+    const i = cab.indexOf("Óptimo acá");
+    expect(i).toBe(cab.indexOf("Stock acá") + 1);
+    const filas = within(tabla).getAllByRole("row").slice(1);
+    expect(within(filas[0]).getAllByRole("cell")[i].textContent).toBe("4");
+    expect(within(filas[1]).getAllByRole("cell")[i].textContent).toBe("—");
+
+    fireEvent.click(screen.getByRole("button", { name: /2/, expanded: false }));
+    const desglose = screen.getAllByRole("table").at(-1)!;
+    expect(within(desglose).getAllByRole("row").map((f) =>
+      within(f).queryAllByRole("cell").map((c) => c.textContent)).slice(1)).toEqual([
+      ["TALCA", "2", "4", "—"],
+      ["LINDEROS", "0", "—", "—"],
+      ["Total", "2", "4", "—"],
+    ]);
+  });
+
+  it("con reemplazos, el óptimo es uno por sucursal, junto al total", async () => {
+    await analizar([{
+      ...linea("19 A", null, [
+        { sucursal_id: "TALCA", stock: 2, stock_reemplazos: 1, stock_por_codigo: { "19 B": 1 },
+          ult_recepcion: null, recepcion_por_codigo: {}, stock_optimo: 4,
+          empresa_por_codigo: { "19 A": { CURIFOR: 2 }, "19 B": { AUTOPARTES: 1 } } },
+      ]),
+      codigos_reemplazo: ["19 B"],
+    }]);
+    fireEvent.click(screen.getByRole("button", { name: /2/, expanded: false }));
+    const desglose = screen.getAllByRole("table").at(-1)!;
+    const cab = within(desglose).getAllByRole("columnheader").map((c) => c.textContent);
+    expect(cab.slice(0, 6)).toEqual(["Sucursal", "19 A", "19 B", "Total stock", "Stock óptimo", "Por empresa"]);
+    expect(within(desglose).getAllByRole("row").slice(2).map((f) =>
+      within(f).queryAllByRole("cell").map((c) => c.textContent))).toEqual([
+      ["TALCA", "2", "—", "1", "—", "3", "4", "2", "1", "0"],
+      ["Total", "2", "—", "1", "—", "3", "4", "2", "1", "0"],
+    ]);
+  });
 });

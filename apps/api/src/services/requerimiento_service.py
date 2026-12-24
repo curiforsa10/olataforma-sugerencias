@@ -24,6 +24,7 @@ Estados de una linea:
 """
 from __future__ import annotations
 
+import math
 import re
 from typing import Any
 
@@ -235,8 +236,44 @@ def _empresa(origen: str | None) -> str:
     return (origen or "").strip().upper() or "CURIFOR"
 
 
+# Ciclo de orden del "Stock Optimo" de la ficha (`vista-detalle-producto.tsx`).
+_CICLO_OPTIMO_DIAS = 5
+
+
+def _stock_optimo(fila: Sugerido) -> int:
+    """El mismo "Stock Optimo" que muestra la ficha: demanda diaria x (ciclo + plazo)
+    + stock de seguridad, redondeado al entero mas cercano (la mitad, hacia arriba)."""
+    crudo = ((fila.demanda_diaria or 0) * (_CICLO_OPTIMO_DIAS + (fila.lt_efectivo or 0))
+             + (fila.stock_seguridad or 0))
+    return math.floor(crudo + 0.5)
+
+
+def _optimos(db: Session, productos: set[str]) -> dict[str, dict[str, int]]:
+    """{producto: {sucursal: stock optimo}} de los que el sugerido evalua.
+
+    Un producto sin fila en una sucursal no aparece: ahi no hay optimo calculado, que
+    no es lo mismo que un optimo cero (se vende tan poco que no alcanza a una unidad).
+    """
+    if not productos:
+        return {}
+    ocultas = {s.lower() for s in sugerido_service.SUCURSALES_OCULTAS}
+    salida: dict[str, dict[str, int]] = {}
+    for f in db.scalars(select(Sugerido).where(Sugerido.producto.in_(productos))).all():
+        if f.sucursal_id and f.sucursal_id.lower() not in ocultas:
+            salida.setdefault(f.producto, {})[f.sucursal_id] = _stock_optimo(f)
+    return salida
+
+
+def _optimo_del_grupo(optimos: dict, codigos: list[str], sucursal: str | None) -> int | None:
+    """Optimo del grupo en la sucursal. El motor lo calcula una vez, en el vigente; si
+    los codigos no estan agrupados cada uno trae el suyo y se suman, como su stock."""
+    valores = [optimos[c][sucursal] for c in codigos if sucursal in optimos.get(c, {})]
+    return sum(valores) if valores else None
+
+
 def _por_sucursal(
-    db: Session, productos: set[str], reemplazos: dict[str, list[str]] | None = None
+    db: Session, productos: set[str], reemplazos: dict[str, list[str]] | None = None,
+    optimos: dict[str, dict[str, int]] | None = None,
 ) -> dict[str, list[dict]]:
     """Stock y ultima recepcion (12 meses) de cada producto, sucursal por sucursal.
 
@@ -250,10 +287,13 @@ def _por_sucursal(
     completo: el repuesto es el mismo aunque haya llegado con otro codigo.
     Aparece toda sucursal con stock (del codigo o de un reemplazo) o con una
     recepcion en 12 meses; las importaciones que no dicen sucursal van aparte.
+    Con `optimos` (Abastecimiento, 24-12-2026) cada sucursal trae su `stock_optimo`, y
+    aparece tambien la que debiera tener stock y esta en cero.
     """
     if not productos:
         return {}
     reemplazos = reemplazos or {}
+    optimos = optimos or {}
     todos = set(productos).union(*reemplazos.values()) if reemplazos else set(productos)
     stock: dict[str, dict[str | None, float]] = {}
     # El mismo stock separado por empresa: {producto: {sucursal: {empresa: stock}}}.
@@ -300,15 +340,18 @@ def _por_sucursal(
                     if empresa.get(m, {}).get(s)}
 
         filas = []
-        for s in set(st) | set(st_r) | set(rc):
+        con_optimo = {s for m in [p, *otros] for s in optimos.get(m, {})}
+        for s in set(st) | set(st_r) | set(rc) | con_optimo:
             cant, cant_r = st.get(s, 0.0), st_r.get(s, 0.0)
-            if cant == 0 and cant_r == 0 and s not in rc:
+            optimo = _optimo_del_grupo(optimos, [p, *otros], s)
+            if cant == 0 and cant_r == 0 and s not in rc and not optimo:
                 continue
             filas.append({"sucursal_id": s or "SIN SUCURSAL", "stock": cant,
                           "stock_reemplazos": cant_r, "stock_por_codigo": por_cod.get(s, {}),
                           "ult_recepcion": _iso(rc.get(s)),
                           "recepcion_por_codigo": {m: _iso(d) for m, d in rc_cod.get(s, {}).items()},
-                          "empresa_por_codigo": _por_empresa(s, [p, *otros])})
+                          "empresa_por_codigo": _por_empresa(s, [p, *otros]),
+                          "stock_optimo": optimo})
         # Mas stock (del grupo) primero; a igual stock, la que recibio mas reciente.
         filas.sort(key=lambda f: (-(f["stock"] + f["stock_reemplazos"]),
                                   -(int((f["ult_recepcion"] or "0").replace("-", ""))),
@@ -412,7 +455,8 @@ def analizar(db: Session, sucursal_id: str, lineas: list[dict]) -> dict:
     # Cuando llego por ultima vez (12 meses) a cualquier parte de la empresa, y el
     # desglose por sucursal con su stock, que se despliega desde "Nacional".
     reemplazos_de = _reemplazos_de(db, set(productos))
-    desglose = _por_sucursal(db, set(productos), reemplazos_de)
+    optimos = _optimos(db, set(productos).union(*reemplazos_de.values()))
+    desglose = _por_sucursal(db, set(productos), reemplazos_de, optimos)
     # La fecha de la empresa es la del grupo de reemplazos completo.
     todos = set(productos).union(*reemplazos_de.values()) if reemplazos_de else set(productos)
     recepcion_todos = recepcion_service.por_producto(db, todos)
@@ -449,6 +493,10 @@ def analizar(db: Session, sucursal_id: str, lineas: list[dict]) -> dict:
             # Stock: el de la sucursal sale del mismo camino que la grilla.
             "stock_sucursal": ctx.get("stock_activo_suc"),
             "stock_nacional": nacional.get(prod),
+            # El optimo de ESTA sucursal: el de su propia fila o, si el codigo esta
+            # agrupado bajo otro, el del grupo. None = el modelo no lo calcula aca.
+            "stock_optimo": (_stock_optimo(propia) if propia is not None else
+                             _optimo_del_grupo(optimos, reemplazos_de.get(prod, []), sucursal_id)),
             # Frecuencia de ESTA sucursal (solo si el modelo la tiene).
             "meses_con_venta_3m": propia.meses_con_venta_3m if propia else None,
             "meses_con_venta_6m": propia.meses_con_venta_6m if propia else None,

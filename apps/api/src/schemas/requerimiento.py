@@ -46,6 +46,8 @@ class SucursalStockRecepcion(BaseModel):
     # Stock de cada codigo del grupo (el pedido incluido) separado por empresa:
     # {codigo: {"CURIFOR"|"AUTOPARTES"|"FRONTERA": stock}}, sin ceros.
     empresa_por_codigo: dict[str, dict[str, float]] = {}
+    # Stock optimo del grupo en esa sucursal, el mismo de la ficha. None = sin calculo.
+    stock_optimo: int | None = None
     # Ultima recepcion de los ultimos 12 meses en esa sucursal ("YYYY-MM-DD").
     # "DESCONOCIDO" son importaciones que no dicen a que sucursal llegaron.
     ult_recepcion: str | None = None
@@ -66,6 +68,8 @@ class LineaRequerimiento(BaseModel):
     reemplazos: str | None = None
     nombre_sucursal: str | None = None
     stock_sucursal: float | None = None
+    # Stock optimo en la sucursal pedida, el mismo de la ficha. None = sin calculo.
+    stock_optimo: int | None = None
     stock_cd: float | None = None
     stock_nacional: float | None = None
     meses_con_venta_3m: int | None = None

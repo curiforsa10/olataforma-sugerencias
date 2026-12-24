@@ -82,6 +82,14 @@ const EMPRESAS = [
   ["FRONTERA", "Frontera"],
 ] as const;
 const conEmpresas = (filas: SucursalStockRecepcion[]) => filas.some((f) => f.empresa_por_codigo);
+const AYUDA_OPTIMO =
+  "Stock que el modelo recomienda tener en esa sucursal, el mismo de la ficha del producto. " +
+  "0 = se vende muy poco. — = sin venta suficiente para calcularlo.";
+const conOptimo = (filas: SucursalStockRecepcion[]) => filas.some((f) => f.stock_optimo !== undefined);
+const textoOptimo = (v: number | null | undefined) => (v == null ? "—" : formatoNumero(v));
+/** null cuando ninguna sucursal tiene óptimo: un total 0 diría otra cosa. */
+const totalOptimo = (filas: SucursalStockRecepcion[]) =>
+  filas.some((f) => f.stock_optimo != null) ? filas.reduce((a, f) => a + (f.stock_optimo ?? 0), 0) : null;
 /** Stock de una empresa en la sucursal, sumando los códigos pedidos. */
 const stockEmpresa = (f: SucursalStockRecepcion, empresa: string, codigos: string[]) =>
   codigos.reduce((a, c) => a + (f.empresa_por_codigo?.[c]?.[empresa] ?? 0), 0);
@@ -116,6 +124,7 @@ function DesgloseSucursales({ linea }: { linea: LineaRequerimiento }) {
   const totalReemplazos = filas.reduce((a, f) => a + (f.stock_reemplazos ?? 0), 0);
   const th = "py-1 pr-6 text-right";
   const empresas = conEmpresas(filas);
+  const optimo = conOptimo(filas);
   const codigosFila = [linea.producto];
   return (
     <table className="w-auto text-[12.5px]">
@@ -131,6 +140,7 @@ function DesgloseSucursales({ linea }: { linea: LineaRequerimiento }) {
               <th className={th}>Total</th>
             </>
           )}
+          {optimo && <th className={th} title={AYUDA_OPTIMO}>Stock óptimo</th>}
           {empresas &&
             EMPRESAS.map(([e, nombre]) => (
               <th key={e} className={`${th} normal-case`}>
@@ -154,6 +164,11 @@ function DesgloseSucursales({ linea }: { linea: LineaRequerimiento }) {
                     {formatoNumero(f.stock + r)}
                   </td>
                 </>
+              )}
+              {optimo && (
+                <td className={`tabular py-1 pr-6 text-right ${gris(f.stock_optimo ?? 0)}`}>
+                  {textoOptimo(f.stock_optimo)}
+                </td>
               )}
               {empresas &&
                 EMPRESAS.map(([e]) => {
@@ -181,6 +196,7 @@ function DesgloseSucursales({ linea }: { linea: LineaRequerimiento }) {
               </td>
             </>
           )}
+          {optimo && <td className="tabular py-1 pr-6 text-right">{textoOptimo(totalOptimo(filas))}</td>}
           {empresas &&
             EMPRESAS.map(([e]) => (
               <td key={e} className="tabular py-1 pr-6 text-right">
@@ -206,6 +222,7 @@ function DesglosePorCodigo({ linea, reemplazos }: { linea: LineaRequerimiento; r
     pedido(c) ? (linea.stock_nacional ?? 0) : filas.reduce((a, f) => a + stock(f, c), 0);
   const totalGrupo = codigos.reduce((a, c) => a + totalStock(c), 0);
   const empresas = conEmpresas(filas);
+  const optimo = conOptimo(filas);
   const borde = "border-l border-ink-100 pl-3";
   const rotulo = "text-[11px] uppercase tracking-wide text-ink-500";
   return (
@@ -228,6 +245,15 @@ function DesglosePorCodigo({ linea, reemplazos }: { linea: LineaRequerimiento; r
           <th rowSpan={2} className={`${borde} py-1 text-right align-bottom ${rotulo}`}>
             Total stock
           </th>
+          {optimo && (
+            <th
+              rowSpan={2}
+              className={`px-3 py-1 text-right align-bottom ${rotulo}`}
+              title={`${AYUDA_OPTIMO} Es uno solo para todo el grupo de reemplazos.`}
+            >
+              Stock óptimo
+            </th>
+          )}
           {empresas && (
             <th
               colSpan={EMPRESAS.length}
@@ -273,6 +299,11 @@ function DesglosePorCodigo({ linea, reemplazos }: { linea: LineaRequerimiento; r
               <td className={`${borde} tabular py-1 text-right font-medium ${gris(total)}`}>
                 {formatoNumero(total)}
               </td>
+              {optimo && (
+                <td className={`tabular px-3 py-1 text-right ${gris(f.stock_optimo ?? 0)}`}>
+                  {textoOptimo(f.stock_optimo)}
+                </td>
+              )}
               {empresas &&
                 EMPRESAS.map(([e], i) => {
                   const v = stockEmpresa(f, e, codigos);
@@ -298,6 +329,7 @@ function DesglosePorCodigo({ linea, reemplazos }: { linea: LineaRequerimiento; r
             </Fragment>
           ))}
           <td className={`${borde} tabular py-1 text-right`}>{formatoNumero(totalGrupo)}</td>
+          {optimo && <td className="tabular px-3 py-1 text-right">{textoOptimo(totalOptimo(filas))}</td>}
           {empresas &&
             EMPRESAS.map(([e], i) => (
               <td key={e} className={`${i === 0 ? borde : ""} tabular py-1 pr-3 text-right`}>
@@ -522,7 +554,7 @@ export default function RequerimientoPage() {
 
           {/* La tabla de decisión */}
           <div className="overflow-x-auto rounded-sm border border-ink-200 bg-white shadow-card">
-            <table className="w-full min-w-[1200px] text-[13px]">
+            <table className="w-full min-w-[1280px] text-[13px]">
               <thead>
                 <tr className="border-b border-ink-200 bg-paper-50 text-left text-[11.5px] uppercase tracking-wide text-ink-500">
                   <th className="w-10 px-3 py-2"></th>
@@ -537,6 +569,9 @@ export default function RequerimientoPage() {
                   </th>
                   <th className="px-3 py-2">ABC</th>
                   <th className="px-3 py-2 text-right">Stock acá</th>
+                  <th className="whitespace-nowrap px-3 py-2 text-right" title={AYUDA_OPTIMO}>
+                    Óptimo acá
+                  </th>
                   <th className="px-3 py-2 text-right">Stock CD</th>
                   <th className="px-3 py-2 text-right">Nacional</th>
                   <th
@@ -623,6 +658,7 @@ export default function RequerimientoPage() {
                       <td className="tabular px-3 py-2 text-right">
                         {formatoNumero(l.stock_sucursal ?? 0)}
                       </td>
+                      <td className="tabular px-3 py-2 text-right">{textoOptimo(l.stock_optimo)}</td>
                       <td className="tabular px-3 py-2 text-right">
                         {l.stock_cd === null ? "—" : formatoNumero(l.stock_cd)}
                       </td>
@@ -637,7 +673,7 @@ export default function RequerimientoPage() {
                               setAbiertas(s);
                             }}
                             aria-expanded={abierta}
-                            title="Ver el stock y la última recepción de cada sucursal"
+                            title="Ver el stock, el óptimo y la última recepción de cada sucursal"
                             className="inline-flex items-center gap-1 rounded-sm px-1 text-accent-700 hover:bg-accent-50 hover:underline"
                           >
                             {abierta ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
@@ -663,7 +699,7 @@ export default function RequerimientoPage() {
                     {abierta && (
                       <tr className="border-b border-ink-100 bg-paper-50">
                         <td />
-                        <td colSpan={11} className="px-3 py-3">
+                        <td colSpan={12} className="px-3 py-3">
                           <DesgloseSucursales linea={l} />
                         </td>
                       </tr>

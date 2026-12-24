@@ -94,13 +94,13 @@ def test_el_requerimiento_trae_la_fecha_global_y_el_desglose(db_session):
     assert linea["por_sucursal"] == [
         {"sucursal_id": "CURICO", "stock": 1.5, "stock_reemplazos": 0.0, "stock_por_codigo": {}, "ult_recepcion": _dias(32),
          "recepcion_por_codigo": {"19 F2GZ19G490A": _dias(32)},
-         "empresa_por_codigo": {"19 F2GZ19G490A": {"CURIFOR": 1.5}}},
+         "empresa_por_codigo": {"19 F2GZ19G490A": {"CURIFOR": 1.5}}, "stock_optimo": None},
         {"sucursal_id": "TALCA", "stock": 0.5, "stock_reemplazos": 0.0, "stock_por_codigo": {}, "ult_recepcion": None,
          "recepcion_por_codigo": {},
-         "empresa_por_codigo": {"19 F2GZ19G490A": {"CURIFOR": 0.5}}},
+         "empresa_por_codigo": {"19 F2GZ19G490A": {"CURIFOR": 0.5}}, "stock_optimo": None},
         {"sucursal_id": "CHILLAN", "stock": 0.0, "stock_reemplazos": 0.0, "stock_por_codigo": {}, "ult_recepcion": _dias(60),
          "recepcion_por_codigo": {"19 F2GZ19G490A": _dias(60)},
-         "empresa_por_codigo": {}},
+         "empresa_por_codigo": {}, "stock_optimo": None},
     ]
     # El desglose cuadra con "Nacional".
     assert sum(f["stock"] for f in linea["por_sucursal"]) == linea["stock_nacional"]
@@ -119,7 +119,7 @@ def test_la_ruta_del_requerimiento_devuelve_la_fecha_y_el_desglose(client, db_se
     assert linea["por_sucursal"] == [{"sucursal_id": "LINDEROS", "stock": 0.0,
                                       "stock_reemplazos": 0.0, "stock_por_codigo": {}, "ult_recepcion": _dias(26),
                                       "recepcion_por_codigo": {"61 FL500S": _dias(26)},
-                                      "empresa_por_codigo": {}}]
+                                      "empresa_por_codigo": {}, "stock_optimo": None}]
 
 
 def test_el_desglose_trae_el_stock_de_los_reemplazos_y_la_recepcion_del_grupo(db_session):
@@ -157,12 +157,12 @@ def test_el_desglose_trae_el_stock_de_los_reemplazos_y_la_recepcion_del_grupo(db
          "ult_recepcion": _dias(5),
          "recepcion_por_codigo": {"61 FL500S": _dias(20), "61 LB542": _dias(5)},
          "empresa_por_codigo": {"61 FL500S": {"CURIFOR": 137.0}, "61 LB542": {"CURIFOR": 282.0},
-                                "19 AA5Z6714A": {"CURIFOR": 1.0}}},
+                                "19 AA5Z6714A": {"CURIFOR": 1.0}}, "stock_optimo": 0},
         {"sucursal_id": "TALCA", "stock": 0.0, "stock_reemplazos": 37.0,
          "stock_por_codigo": {"19 AA5Z6714A": 37.0},
          "ult_recepcion": _dias(9),
          "recepcion_por_codigo": {"19 AA5Z6714A": _dias(9)},
-         "empresa_por_codigo": {"19 AA5Z6714A": {"CURIFOR": 37.0}}},
+         "empresa_por_codigo": {"19 AA5Z6714A": {"CURIFOR": 37.0}}, "stock_optimo": None},
     ]
     # Una columna por codigo de reemplazo en el desglose (Abastecimiento, 25-11-2026).
     assert sorted(linea["codigos_reemplazo"]) == ["19 AA5Z6714A", "61 LB542"]

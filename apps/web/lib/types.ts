@@ -1025,6 +1025,8 @@ export interface LineaRequerimiento {
   reemplazos: string | null;
   nombre_sucursal: string | null;
   stock_sucursal: number | null;
+  /** Stock óptimo en la sucursal pedida (el de la ficha). null = el modelo no lo calcula ahí. */
+  stock_optimo?: number | null;
   stock_cd: number | null;
   stock_nacional: number | null;
   meses_con_venta_3m: number | null;
@@ -1069,6 +1071,8 @@ export interface SucursalStockRecepcion {
   recepcion_por_codigo?: Record<string, string>;
   /** Stock de cada código del grupo separado por empresa ({código: {CURIFOR|AUTOPARTES|FRONTERA: stock}}). */
   empresa_por_codigo?: Record<string, Record<string, number>>;
+  /** Stock óptimo del grupo en esa sucursal (el de la ficha). null = el modelo no lo calcula ahí. */
+  stock_optimo?: number | null;
   /** "DESCONOCIDO" = importaciones que no dicen a qué sucursal llegaron. */
   ult_recepcion: string | null;
 }
